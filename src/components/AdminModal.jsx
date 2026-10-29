@@ -228,7 +228,6 @@ const VlqConnection = ({ backendUrl, token, showAdminModal, refreshDevice }) => 
                 <div className="flex flex-col gap-1">
                     <p>Connected as {vlq.username} ({vlq.project} / {vlq.resource})</p>
                     <p>Session expires: {formatTime(vlq.session_expires_at)}</p>
-                    {vlq.rebuilding && <p>Refreshing backend…</p>}
                     <div className="flex flex-row">
                         <CButton type="button" onClick={logout} loading={busy}>Log out</CButton>
                     </div>
@@ -282,8 +281,9 @@ const AdminControls = ({ activeDevice, setActiveDevice, setMaxQubit, backendUrl,
                 console.error("Error fetching paused state:", error);
             }
         }
-        fetchPausedState();
-    }, []);
+        // Re-check on open: the backend pauses the game by itself after inactivity
+        if (showAdminModal) fetchPausedState();
+    }, [showAdminModal]);
 
     const refreshDevice = async () => {
         try {
