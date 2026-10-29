@@ -1,29 +1,41 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { CButton, CTextField, CSteps, CStep } from '@cscfi/csc-ui-react'
 
-export const SubmitCard = ({ activeDevice, setImage, status, setStatus, 
+const DEFAULT_MAX_QUBIT = 54;
+const randomQubit = (max) => Math.floor(Math.random() * max) + 1;
+
+// Keep qubits that are within 1..max and pick random distinct ones otherwise
+const pickQubitPair = (max, q1, q2) => {
+    const newQ1 = q1 >= 1 && q1 <= max ? q1 : randomQubit(max);
+    let newQ2 = q2 >= 1 && q2 <= max ? q2 : randomQubit(max);
+    while (newQ2 === newQ1) {
+        newQ2 = randomQubit(max);
+    }
+    return [newQ1, newQ2];
+}
+
+export const SubmitCard = ({ activeDevice, maxQubit, setImage, status, setStatus,
     setResult, backendUrl, fetchLeaderboard }) => {
-    
+
+    const qubitCount = maxQubit || DEFAULT_MAX_QUBIT;
     const [isValid, setIsValid] = useState(true);
     const [username, setUsername] = useState("");
-    const [q1, setQ1] = useState(() => Math.floor(Math.random() * 54));
-    const [q2, setQ2] = useState(() => Math.floor(Math.random() * 54));
+    const [initialPair] = useState(() => pickQubitPair(qubitCount));
+    const [q1, setQ1] = useState(initialPair[0]);
+    const [q2, setQ2] = useState(initialPair[1]);
     const [isDone, setIsDone] = useState(0);
     const [validQubits, setValidQubits] = useState(q1 !== q2);
     const [submitted, setSubmitted] = useState(false);
     const [error, setError] = useState("");
+    const [prevQubitCount, setPrevQubitCount] = useState(qubitCount);
 
-
-    useEffect(() => {
-
-        if (q1 === q2) {
-            let newQ2;
-            do {
-                newQ2 = Math.floor(Math.random() * 54);
-            } while (newQ2 === q1);
-            setQ2(newQ2);
-        }
-    }, []);
+    // The device's qubit count is only known once /get_device has responded
+    if (qubitCount !== prevQubitCount) {
+        setPrevQubitCount(qubitCount);
+        const [newQ1, newQ2] = pickQubitPair(qubitCount, q1, q2);
+        setQ1(newQ1);
+        setQ2(newQ2);
+    }
 
     const handleChangeUsernameValue = async (e) => {
         setUsername(e.target.value);
@@ -180,7 +192,7 @@ export const SubmitCard = ({ activeDevice, setImage, status, setStatus,
                             validation="Qubits must be different"
                             onChangeValue={(e) => setQ1(Number(e.target.value))}
                             min="1"
-                            max="54"
+                            max={String(qubitCount)}
                             style={{ marginLeft: 8, width: 50 }}
                         />
                     </label>
@@ -193,7 +205,7 @@ export const SubmitCard = ({ activeDevice, setImage, status, setStatus,
                             validation=""
                             onChangeValue={(e) => setQ2(Number(e.target.value))}
                             min="1"
-                            max="54"
+                            max={String(qubitCount)}
                             style={{ marginLeft: 8, width: 50 }}
                         />
                     </label>
@@ -204,7 +216,7 @@ export const SubmitCard = ({ activeDevice, setImage, status, setStatus,
                     onClick={(e) => handleSubmit(e)}
                     loading={status !== "" && status !== "done"}
                 >
-                    Execute On {capitalizeFirstLetter(activeDevice)}
+                    Execute On {activeDevice === "vlq" ? "VLQ" : capitalizeFirstLetter(activeDevice)}
                 </CButton>
                 {error && (
                     <p className="text-red-600 mt-2">{error}</p>
