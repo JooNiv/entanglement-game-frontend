@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { CButton, CModal, CCard, CCardContent, CCardActions, CCardTitle, CTabButtons } from '@cscfi/csc-ui-react'
 
-const LoginForm = ({ setShowAdminModal, backendUrl, setIsAdmin, setToken, setCurrentProjectId }) => {
+const LoginForm = ({ setShowAdminModal, backendUrl, setIsAdmin, setToken }) => {
 
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
@@ -22,11 +22,6 @@ const LoginForm = ({ setShowAdminModal, backendUrl, setIsAdmin, setToken, setCur
             setToken(data.token);
 
             alert("Admin mode activated");
-            const project_res = fetch(`${backendUrl}/get_project_id`, {
-                method: "GET", headers: { "X-Token": data.token },
-            }).then(res => res.json()).then(data => {
-                if (data?.project_id) setCurrentProjectId(data.project_id)
-            })
         } else {
             alert("Invalid credentials");
         }
@@ -73,11 +68,204 @@ const LoginForm = ({ setShowAdminModal, backendUrl, setIsAdmin, setToken, setCur
     )
 }
 
-const AdminControls = ({ activeDevice, setActiveDevice, backendUrl, currentProjectId, setCurrentProjectId, token, setIsAdmin, setToken, setShowAdminModal, loading, setLoading }) => {
+const formatTime = (ts) => ts ? new Date(ts * 1000).toLocaleString() : "unknown"
 
-    const [qxToken, setQxToken] = useState('')
-    const [projectId, setProjectId] = useState('')
+const VlqConnection = ({ backendUrl, token, showAdminModal, refreshDevice }) => {
+
+    const [vlq, setVlq] = useState(null)
+    const [project, setProject] = useState('')
+    const [resource, setResource] = useState('')
+    const [busy, setBusy] = useState(false)
+    const [now, setNow] = useState(() => Date.now())
+    const prefilled = useRef(false)
+    const prevState = useRef(null)
+
+    const pending = vlq?.state === "awaiting_login" || vlq?.state === "connecting"
+
+    const fetchStatus = async () => {
+        try {
+            const res = await fetch(`${backendUrl}/vlq/auth/status`, {
+                method: "GET",
+                headers: { "X-Token": token },
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setVlq(data);
+                if (!prefilled.current) {
+                    setProject(data.project || '');
+                    setResource(data.resource || '');
+                    prefilled.current = true;
+                }
+            }
+        } catch (error) {
+            console.error("Error fetching VLQ status:", error);
+        }
+    }
+
+    // Poll quickly while a login is in progress, slowly otherwise
+    useEffect(() => {
+        if (!showAdminModal) return;
+        const first = setTimeout(fetchStatus, 0);
+        const id = setInterval(fetchStatus, pending ? 2000 : 30000);
+        return () => {
+            clearTimeout(first);
+            clearInterval(id);
+        };
+    }, [showAdminModal, pending]);
+
+    // Tick the login countdown
+    useEffect(() => {
+        if (vlq?.state !== "awaiting_login") return;
+        const id = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(id);
+    }, [vlq?.state]);
+
+    // The backend switches to VLQ when the connection is ready
+    useEffect(() => {
+        if (vlq?.state === "ready" && prevState.current && prevState.current !== "ready") {
+            refreshDevice();
+        }
+        prevState.current = vlq?.state;
+    }, [vlq?.state]);
+
+    const startAuth = async () => {
+        if (!project.trim() || !resource.trim()) {
+            alert("Project and resource are required");
+            return;
+        }
+        setBusy(true);
+        try {
+            const res = await fetch(`${backendUrl}/vlq/auth/start`, {
+                body: JSON.stringify({ project: project.trim(), resource: resource.trim() }),
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-Token": token },
+            });
+            const data = await res.json().catch(() => null);
+            if (res.ok) {
+                setVlq(data);
+            } else {
+                alert(`Failed to start VLQ authentication: ${data?.detail || res.status}`);
+            }
+        } catch (error) {
+            console.error("Error starting VLQ authentication:", error);
+        }
+        setBusy(false);
+    }
+
+    const logout = async () => {
+        setBusy(true);
+        try {
+            const res = await fetch(`${backendUrl}/vlq/auth/logout`, {
+                method: "POST",
+                headers: { "X-Token": token },
+            });
+            if (res.ok) {
+                setVlq(await res.json());
+                refreshDevice();
+            } else {
+                alert("Failed to log out of VLQ");
+            }
+        } catch (error) {
+            console.error("Error logging out of VLQ:", error);
+        }
+        setBusy(false);
+    }
+
+    const cancel = async () => {
+        setBusy(true);
+        try {
+            const res = await fetch(`${backendUrl}/vlq/auth/cancel`, {
+                method: "POST",
+                headers: { "X-Token": token },
+            });
+            if (res.ok) {
+                setVlq(await res.json());
+            } else {
+                alert("Failed to cancel VLQ authentication");
+            }
+        } catch (error) {
+            console.error("Error cancelling VLQ authentication:", error);
+        }
+        setBusy(false);
+    }
+
+    const secondsLeft = vlq?.login_deadline ? Math.max(0, Math.round(vlq.login_deadline - now / 1000)) : null;
+    const showForm = !vlq || ["idle", "failed", "expired"].includes(vlq.state);
+
+    return (
+        <div className="flex flex-col gap-2 mt-4 p-3 border rounded">
+            <p className="font-bold">VLQ connection</p>
+
+            {vlq?.state === "awaiting_login" && (
+                vlq.login_url ? (
+                    <div className="flex flex-col gap-1">
+                        <a
+                            href={vlq.login_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-bold underline text-blue-700"
+                        >
+                            Log in with MyAccessID
+                        </a>
+                        <p>Waiting for login{secondsLeft !== null ? ` (${secondsLeft} s left)` : ""}…</p>
+                    </div>
+                ) : (
+                    <p>Starting login…</p>
+                )
+            )}
+
+            {vlq?.state === "connecting" && (
+                <p>Logged in as {vlq.username}. Connecting to VLQ backend (may take a few minutes)…</p>
+            )}
+
+            {pending && (
+                <div className="flex flex-row">
+                    <CButton type="button" onClick={cancel} loading={busy}>Cancel</CButton>
+                </div>
+            )}
+
+            {vlq?.state === "ready" && (
+                <div className="flex flex-col gap-1">
+                    <p>Connected as {vlq.username} ({vlq.project} / {vlq.resource})</p>
+                    <p>Session expires: {formatTime(vlq.session_expires_at)}</p>
+                    {vlq.rebuilding && <p>Refreshing backend…</p>}
+                    <div className="flex flex-row">
+                        <CButton type="button" onClick={logout} loading={busy}>Log out</CButton>
+                    </div>
+                </div>
+            )}
+
+            {vlq?.error && (
+                <p className="text-red-600">{vlq.error}</p>
+            )}
+
+            {showForm && (
+                <div className="flex flex-col gap-2">
+                    <input
+                        className="px-3 w-full py-2 border rounded"
+                        placeholder="LEXIS project"
+                        value={project}
+                        onChange={e => setProject(e.target.value)}
+                    />
+                    <input
+                        className="px-3 w-full py-2 border rounded"
+                        placeholder="Resource (e.g. VLQ-FI)"
+                        value={resource}
+                        onChange={e => setResource(e.target.value)}
+                    />
+                    <div className="flex flex-row">
+                        <CButton type="button" onClick={startAuth} loading={busy}>Authenticate</CButton>
+                    </div>
+                </div>
+            )}
+        </div>
+    )
+}
+
+const AdminControls = ({ activeDevice, setActiveDevice, setMaxQubit, backendUrl, token, setIsAdmin, setToken, showAdminModal, setShowAdminModal, loading, setLoading }) => {
+
     const [paused, setPaused] = useState(false)
+    const [deviceError, setDeviceError] = useState('')
 
     useEffect(() => {
         const fetchPausedState = async () => {
@@ -97,58 +285,22 @@ const AdminControls = ({ activeDevice, setActiveDevice, backendUrl, currentProje
         fetchPausedState();
     }, []);
 
-    const handleSetQxToken = async () => {
-        setLoading([...loading, "qxToken"])
-        const res = await fetch(`${backendUrl}/set_qx_token`, {
-            body: JSON.stringify({ qx_token: qxToken }),
-            method: "POST",
-            headers: { "Content-Type": "application/json", "X-Token": token },
-        });
-        if (res.ok) {
-            alert(`Qx token set`);
-        } else {
-            alert("Failed to set Qx token. Is the token valid?");
+    const refreshDevice = async () => {
+        try {
+            const res = await fetch(`${backendUrl}/get_device`, { method: "GET" });
+            if (res.ok) {
+                const data = await res.json();
+                if (data?.device) setActiveDevice(data.device);
+                if (data?.max_qubit) setMaxQubit(data.max_qubit);
+            }
+        } catch (error) {
+            console.error("Error fetching device:", error);
         }
-        setQxToken('')
-        setLoading(loading.filter(d => d !== "qxToken"))
-    }
-
-    const resetQxToken = async () => {
-        setLoading([...loading, "qxToken"])
-        const res = await fetch(`${backendUrl}/reset_qx_token`, {
-            method: "POST",
-            headers: { "X-Token": token },
-        });
-        if (res.ok) {
-            alert(`Qx token reset`);
-        } else {
-            alert("Failed to reset Qx token. Is the token valid?");
-        }
-        setQxToken('')
-        setActiveDevice("simulator")
-        setLoading(loading.filter(d => d !== "qxToken"))
-    }
-
-    const handleSetProjectId = async () => {
-        setLoading([...loading, projectId])
-        const res = await fetch(`${backendUrl}/set_project_id`, {
-            body: JSON.stringify({ project_id: projectId }),
-            method: "POST",
-            headers: { "Content-Type": "application/json", "X-Token": token },
-        });
-
-        if (res.ok) {
-            alert(`Project ID set to ${projectId}`);
-            setCurrentProjectId(projectId)
-        } else {
-            alert("Failed to set Project ID");
-        }
-        setProjectId('')
-        setLoading(loading.filter(d => d !== projectId))
     }
 
     const handleSetDevice = async (device) => {
         setLoading([...loading, device])
+        setDeviceError('')
         const res = await fetch(`${backendUrl}/set_device`, {
             body: JSON.stringify({ device }),
             headers: { "Content-Type": "application/json", "X-Token": token },
@@ -159,14 +311,13 @@ const AdminControls = ({ activeDevice, setActiveDevice, backendUrl, currentProje
             const body = await res.json();
             setActiveDevice(body.device);
             if (body.error) {
-                alert(`Error setting device: ${body.error}`);
-                setActiveDevice(body.device);
+                setDeviceError(body.error);
             } else {
-                alert(`Device set to ${body.device}`);
+                refreshDevice();
             }
         } else {
             setActiveDevice(activeDevice)
-            alert("Failed to set device");
+            setDeviceError("Failed to set device");
         }
         setLoading(loading.filter(d => d !== device))
 
@@ -188,56 +339,10 @@ const AdminControls = ({ activeDevice, setActiveDevice, backendUrl, currentProje
     }
 
     return (
-        <CCard key={activeDevice + "card" + currentProjectId}>
-            <CCardContent key={activeDevice + "content" + currentProjectId}>
+        <CCard key={activeDevice + "card"}>
+            <CCardContent key={activeDevice + "content"}>
                 <CCardTitle className="font-bold">Admin Mode Active</CCardTitle>
                 <p className="mt-2">You are currently logged in as an admin.</p>
-                <div className="flex flex-row gap-2 mt-2">
-                    <input
-                        className="px-3 w-full py-2 border rounded"
-                        placeholder="Qx token"
-                        value={qxToken}
-                        onChange={e => setQxToken(e.target.value)}
-                        autoFocus
-                        type='password'
-                    />
-                    <CButton
-                        type="button"
-                        onClick={handleSetQxToken}
-                        className="ml-auto"
-                        loading={loading.includes("qxToken")}
-                    >
-                        Set
-                    </CButton>
-
-                    <CButton
-                        type="button"
-                        onClick={resetQxToken}
-                        className="ml-auto"
-                        loading={loading.includes("qxToken")}
-                    >
-                        Reset
-                    </CButton>
-                </div>
-
-                <div className="flex flex-row gap-2 mt-2">
-                    <input
-                        key={currentProjectId + "input"}
-                        className="px-3 w-full py-2 border rounded"
-                        placeholder={currentProjectId != '' ? `${currentProjectId}` : "Project ID"}
-                        value={projectId}
-                        onChange={e => setProjectId(e.target.value)}
-                        autoFocus
-                    />
-                    <CButton
-                        type="button"
-                        onClick={handleSetProjectId}
-                        className="ml-auto"
-                        loading={loading.includes(projectId)}
-                    >
-                        Set
-                    </CButton>
-                </div>
 
                 <div className="flex flex-row gap-2 mt-2">
                     <CTabButtons
@@ -247,33 +352,13 @@ const AdminControls = ({ activeDevice, setActiveDevice, backendUrl, currentProje
 
                     >
                         <CButton
-                            value="q50"
+                            value="vlq"
                             type="button"
-                            onClick={() => handleSetDevice('q50')}
+                            onClick={() => handleSetDevice('vlq')}
                             className="ml-auto"
-                            loading={loading.includes('q50')}
+                            loading={loading.includes('vlq')}
                         >
-                            Q50
-                        </CButton>
-
-                        <CButton
-                            value="q5"
-                            type="button"
-                            onClick={() => handleSetDevice('q5')}
-                            className="ml-auto"
-                            loading={loading.includes('q5')}
-                        >
-                            Helmi
-                        </CButton>
-
-                        <CButton
-                            value="demo"
-                            type="button"
-                            onClick={() => handleSetDevice('demo')}
-                            className="ml-auto"
-                            loading={loading.includes('demo')}
-                        >
-                            Demo
+                            VLQ
                         </CButton>
 
                         <CButton
@@ -287,6 +372,17 @@ const AdminControls = ({ activeDevice, setActiveDevice, backendUrl, currentProje
                         </CButton>
                     </CTabButtons>
                 </div>
+                {deviceError && (
+                    <p className="text-red-600 mt-2">{deviceError}</p>
+                )}
+
+                <VlqConnection
+                    backendUrl={backendUrl}
+                    token={token}
+                    showAdminModal={showAdminModal}
+                    refreshDevice={refreshDevice}
+                />
+
                 <div className="flex flex-row justify-start gap-2 mt-2">
                     <CButton
                         key={paused ? "resume" : "pause"}
@@ -317,42 +413,30 @@ const AdminControls = ({ activeDevice, setActiveDevice, backendUrl, currentProje
     )
 }
 
-export const AdminModal = ({ activeDevice, setActiveDevice, showAdminModal, setShowAdminModal, isAdmin, backendUrl, setIsAdmin, token, setToken }) => {
+export const AdminModal = ({ activeDevice, setActiveDevice, setMaxQubit, showAdminModal, setShowAdminModal, isAdmin, backendUrl, setIsAdmin, token, setToken }) => {
 
-    const [currentProjectId, setCurrentProjectId] = useState('')
     const [loading, setLoading] = useState([])
-
-    useEffect(() => {
-        if (isAdmin) {
-            const project_res = fetch(`${backendUrl}/get_project_id`, {
-                method: "GET", headers: { "X-Token": token },
-            }).then(res => res.json()).then(data => {
-                if (data?.project_id) setCurrentProjectId(data.project_id)
-            })
-        }
-    }, [showAdminModal]);
 
     return (
         <CModal value={showAdminModal} dismissable={loading.length === 0} onChangeValue={e => setShowAdminModal(e.detail)}>
             {!isAdmin && (
-                <LoginForm 
+                <LoginForm
                     setShowAdminModal={setShowAdminModal}
                     backendUrl={backendUrl}
                     setIsAdmin={setIsAdmin}
                     setToken={setToken}
-                    setCurrentProjectId={setCurrentProjectId}
                 />
             )}
             {isAdmin && (
                 <AdminControls
                     activeDevice={activeDevice}
                     setActiveDevice={setActiveDevice}
+                    setMaxQubit={setMaxQubit}
                     backendUrl={backendUrl}
-                    currentProjectId={currentProjectId}
-                    setCurrentProjectId={setCurrentProjectId}
                     token={token}
                     setIsAdmin={setIsAdmin}
                     setToken={setToken}
+                    showAdminModal={showAdminModal}
                     setShowAdminModal={setShowAdminModal}
                     loading={loading}
                     setLoading={setLoading}
