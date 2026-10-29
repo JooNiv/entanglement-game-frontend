@@ -8,7 +8,7 @@ import { Leaderboard } from "./components/Leaderboard";
 import { SelectedResult } from "./components/Selectedresult";
 import { ScrollToResults } from "./components/ScrollToResults";
 
-function App({ isAdmin, token, activeDevice }) {
+function App({ isAdmin, token, activeDevice, maxQubit }) {
 
   const [image, setImage] = useState(null);
   const [status, setStatus] = useState("");
@@ -49,6 +49,7 @@ function App({ isAdmin, token, activeDevice }) {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-6">
           <SubmitCard
             activeDevice={activeDevice}
+            maxQubit={maxQubit}
             setImage={setImage}
             status={status}
             setStatus={setStatus}
