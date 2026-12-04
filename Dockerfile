@@ -14,19 +14,20 @@ RUN npm ci --silent
 COPY . .
 RUN npm run build
 
-FROM nginx:stable AS runtime
+# Runs as a non-root user and works with the random user id OpenShift assigns
+FROM nginxinc/nginx-unprivileged:stable AS runtime
 
-# copy built static assets from builder
+ARG VITE_backendUrl=""
+
 COPY --from=build /app/dist /usr/share/nginx/html
-
-# copy custom nginx config for SPA routing
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY security-headers.conf /etc/nginx/security-headers.conf
 
-RUN mkdir -p /var/cache/nginx/client_temp /var/run/nginx /run \
-    && chown -R nginx:nginx /usr/share/nginx/html || true \
-    && chmod -R 0755 /usr/share/nginx/html \
-    && chmod -R 0777 /var/cache/nginx /var/run/nginx /run
+# Let the CSP allow requests and websockets to the backend
+USER root
+RUN origin="$(printf '%s' "$VITE_backendUrl" | sed -nE 's#^(https?://[^/]+).*#\1#p')" \
+    && ws_origin="$(printf '%s' "$origin" | sed 's#^http#ws#')" \
+    && sed -i "s#__BACKEND_ORIGINS__#${origin} ${ws_origin}#" /etc/nginx/security-headers.conf
+USER 101
 
 EXPOSE 8080
-
-CMD ["nginx", "-g", "daemon off;"]
