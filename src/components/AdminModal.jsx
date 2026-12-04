@@ -77,6 +77,7 @@ const LumiConnection = ({ backendUrl, token, showAdminModal, refreshDevice }) =>
     const [lumi, setLumi] = useState(null)
     const [firecrestToken, setFirecrestToken] = useState('')
     const [account, setAccount] = useState('')
+    const [partition, setPartition] = useState('q_fiqci')
     const [busy, setBusy] = useState(false)
     const prefilled = useRef(false)
     const prevDevice = useRef(null)
@@ -97,6 +98,7 @@ const LumiConnection = ({ backendUrl, token, showAdminModal, refreshDevice }) =>
                 setLumi(data);
                 if (!prefilled.current) {
                     setAccount(data.account || '');
+                    if (data.partition) setPartition(data.partition);
                     prefilled.current = true;
                 }
             }
@@ -132,7 +134,7 @@ const LumiConnection = ({ backendUrl, token, showAdminModal, refreshDevice }) =>
         setBusy(true);
         try {
             const res = await fetch(`${backendUrl}/lumi/auth/connect`, {
-                body: JSON.stringify({ token: firecrestToken.trim(), account: account.trim() }),
+                body: JSON.stringify({ token: firecrestToken.trim(), account: account.trim(), partition }),
                 method: "POST",
                 headers: { "Content-Type": "application/json", "X-Token": token },
             });
@@ -182,7 +184,7 @@ const LumiConnection = ({ backendUrl, token, showAdminModal, refreshDevice }) =>
 
             {lumi?.state === "ready" && (
                 <div className="flex flex-col gap-1">
-                    <p>Connected as {lumi.username} ({lumi.account})</p>
+                    <p>Connected as {lumi.username} ({lumi.account}, partition {lumi.partition})</p>
                     <p>Token expires: {formatTime(lumi.token_expires_at)}</p>
                     {Object.entries(lumi.devices || {}).map(([device, info]) => (
                         <div key={device} className="flex flex-row items-center gap-2">
@@ -254,6 +256,18 @@ const LumiConnection = ({ backendUrl, token, showAdminModal, refreshDevice }) =>
                         value={account}
                         onChange={e => setAccount(e.target.value)}
                     />
+                    <label className="flex flex-row items-center gap-2">
+                        Slurm partition
+                        <select
+                            className="px-3 py-2 border rounded"
+                            value={partition}
+                            onChange={e => setPartition(e.target.value)}
+                        >
+                            {(lumi?.partitions || ["q_fiqci", "small"]).map(p => (
+                                <option key={p} value={p}>{p}</option>
+                            ))}
+                        </select>
+                    </label>
                     <div className="flex flex-row">
                         <CButton type="button" onClick={connect} loading={busy}>Connect</CButton>
                     </div>
