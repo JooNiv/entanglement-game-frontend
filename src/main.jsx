@@ -15,7 +15,8 @@ function MainApp() {
   const [token, setToken] = useState(localStorage.getItem("adminToken") || "")
   const [isAdmin, setIsAdmin] = useState(false)
   const [activeDevice, setActiveDevice] = useState('')
-  
+  const [maxQubit, setMaxQubit] = useState(null)
+
 
   const currentUrl = window.location.href
   const backendUrl = import.meta.env.VITE_backendUrl || "";
@@ -26,6 +27,7 @@ function MainApp() {
       method: "GET",
     }).then(res => res.json()).then(data => {
       if (data?.device) setActiveDevice(data.device)
+      if (data?.max_qubit) setMaxQubit(data.max_qubit)
     })
 
     if (!token) {
@@ -35,25 +37,21 @@ function MainApp() {
 
     let cancelled = false;
     (async () => {
+      let valid = false;
       try {
         const res = await fetch(`${backendUrl}/admin/check_token`, {
           method: "POST",
           headers: { "X-Token": token },
         });
-
-        if (!res.ok) {
-          localStorage.removeItem("adminToken");
-
-          if (!cancelled) setToken("");
-        }
+        valid = res.ok;
       } catch (err) {
         // On network/error treat token as invalid
-        localStorage.removeItem("adminToken");
         console.error("Error validating token:", err);
-        if (!cancelled) setToken("");
       }
-      if (!cancelled) setIsAdmin(true);
-      else setIsAdmin(false);
+      if (!valid) localStorage.removeItem("adminToken");
+      if (cancelled) return;
+      setIsAdmin(valid);
+      if (!valid) setToken("");
     })();
 
     return () => {
@@ -65,11 +63,12 @@ function MainApp() {
     <div>
       <TopBar setShowAdminModal={setShowAdminModal} setShowQRModal={setShowQRModal} />
 
-      <App isAdmin={isAdmin} token={token} activeDevice={activeDevice} />
+      <App isAdmin={isAdmin} token={token} activeDevice={activeDevice} maxQubit={maxQubit} />
 
       <AdminModal
         activeDevice={activeDevice}
         setActiveDevice={setActiveDevice}
+        setMaxQubit={setMaxQubit}
         showAdminModal={showAdminModal}
         setShowAdminModal={setShowAdminModal}
         isAdmin={isAdmin}
