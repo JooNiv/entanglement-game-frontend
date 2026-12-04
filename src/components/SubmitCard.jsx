@@ -66,7 +66,7 @@ export const SubmitCard = ({ activeDevice, maxQubit, setImage, status, setStatus
 
         if (status !== "" && status !== "done") return; // prevent multiple submissions
 
-        setStatus("queued");
+        setStatus("submitted");
         setSubmitted(true);
         setIsValid(true);
         setResult(null);
@@ -158,8 +158,9 @@ export const SubmitCard = ({ activeDevice, maxQubit, setImage, status, setStatus
         return String(val).charAt(0).toUpperCase() + String(val).slice(1);
     }
 
+    // A transpiled circuit is queued until the quantum computer reports its job running
     const steps = {
-        "queued": 1,
+        "submitted": 1,
         "transpiling": 2,
         "transpiled": 3,
         "executing": 4,
@@ -223,11 +224,11 @@ export const SubmitCard = ({ activeDevice, maxQubit, setImage, status, setStatus
                 )}
                 {submitted && (<>
                     <CSteps className="mt-6 font-semibold" v-model="step" value={steps[status]}>
-                        <CStep>Queued</CStep>
+                        <CStep>Submitted</CStep>
 
                         <CStep>Transpiling</CStep>
 
-                        <CStep>Transpiled</CStep>
+                        <CStep>Queued</CStep>
 
                         <CStep>Executing</CStep>
 

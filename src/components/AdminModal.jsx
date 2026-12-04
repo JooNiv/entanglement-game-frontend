@@ -273,7 +273,8 @@ const LumiConnection = ({ backendUrl, token, showAdminModal, refreshDevice }) =>
     const prevDevice = useRef(null)
 
     const busyOnLumi = lumi && (
-        Object.values(lumi.devices || {}).some(d => d.layout === "loading") || (lumi.active_jobs || []).length > 0
+        Object.values(lumi.devices || {}).some(d => d.layout === "loading") || (lumi.active_jobs || []).length > 0 ||
+        Object.values(lumi.workers || {}).some(w => w.batches > 0 || w.jobs.some(job => job.state !== "RUNNING"))
     )
 
     const fetchStatus = async () => {
@@ -396,6 +397,19 @@ const LumiConnection = ({ backendUrl, token, showAdminModal, refreshDevice }) =>
                     {(lumi.active_jobs || []).map(job => (
                         <p key={job.job_id}>
                             Job {job.job_id} ({LUMI_DEVICES[job.device] || job.device}, {job.kind === "run" ? `${job.circuits} circuits` : "layout"}): {job.state}
+                        </p>
+                    ))}
+                    {Object.entries(lumi.workers || {}).map(([device, worker]) => (
+                        <p key={`worker-${device}`}>
+                            {LUMI_DEVICES[device] || device} worker: {
+                                worker.jobs.length === 0 ? "stopped" :
+                                worker.jobs.map(job =>
+                                    `job ${job.job_id} ${job.state}${job.ends_at ? ` until ${formatTime(job.ends_at)}` : ""}` +
+                                    (job.iqm ? ` (IQM job ${job.iqm.iqm_job_id.slice(0, 8)}: ${job.iqm.status} since ${new Date(job.iqm.updated_at * 1000).toLocaleTimeString()})` : "")
+                                ).join(", ")
+                            }
+                            {worker.batches > 0 && `, ${worker.batches} batches running`}
+                            {worker.error && <span className="text-red-600"> ({worker.error})</span>}
                         </p>
                     ))}
                     <div className="flex flex-row">
@@ -522,8 +536,8 @@ const AdminControls = ({ activeDevice, setActiveDevice, setMaxQubit, backendUrl,
     }
 
     return (
-        <CCard key={activeDevice + "card"}>
-            <CCardContent key={activeDevice + "content"}>
+        <CCard key={activeDevice + "card"} className="h-[90vh]">
+            <CCardContent key={activeDevice + "content"} className="flex-1 min-h-0 overflow-y-auto">
                 <CCardTitle className="font-bold">Admin Mode Active</CCardTitle>
                 <p className="mt-2">You are currently logged in as an admin.</p>
 
