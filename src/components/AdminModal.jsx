@@ -520,6 +520,21 @@ const AdminControls = ({ activeDevice, setActiveDevice, setMaxQubit, backendUrl,
 
     }
 
+    const handleLogout = async () => {
+        try {
+            await fetch(`${backendUrl}/admin/logout`, {
+                method: "POST",
+                headers: { "X-Token": token },
+            });
+        } catch (error) {
+            console.error("Error logging out:", error);
+        }
+        localStorage.removeItem("adminToken");
+        setIsAdmin(false);
+        setToken("");
+        setShowAdminModal(false);
+    }
+
     const handleTogglePause = async () => {
         const res = await fetch(`${backendUrl}/toggle_pause`, {
             method: "POST",
@@ -619,12 +634,7 @@ const AdminControls = ({ activeDevice, setActiveDevice, setMaxQubit, backendUrl,
             <CCardActions>
                 <CButton
                     type="button"
-                    onClick={() => {
-                        localStorage.removeItem("adminToken");
-                        setIsAdmin(false);
-                        setToken("");
-                        setShowAdminModal(false);
-                    }}
+                    onClick={handleLogout}
                 >
                     Logout
                 </CButton>

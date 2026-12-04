@@ -37,25 +37,21 @@ function MainApp() {
 
     let cancelled = false;
     (async () => {
+      let valid = false;
       try {
         const res = await fetch(`${backendUrl}/admin/check_token`, {
           method: "POST",
           headers: { "X-Token": token },
         });
-
-        if (!res.ok) {
-          localStorage.removeItem("adminToken");
-
-          if (!cancelled) setToken("");
-        }
+        valid = res.ok;
       } catch (err) {
         // On network/error treat token as invalid
-        localStorage.removeItem("adminToken");
         console.error("Error validating token:", err);
-        if (!cancelled) setToken("");
       }
-      if (!cancelled) setIsAdmin(true);
-      else setIsAdmin(false);
+      if (!valid) localStorage.removeItem("adminToken");
+      if (cancelled) return;
+      setIsAdmin(valid);
+      if (!valid) setToken("");
     })();
 
     return () => {
