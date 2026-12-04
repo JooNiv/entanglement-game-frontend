@@ -217,7 +217,7 @@ export const SubmitCard = ({ activeDevice, maxQubit, setImage, status, setStatus
                     onClick={(e) => handleSubmit(e)}
                     loading={status !== "" && status !== "done"}
                 >
-                    Execute On {activeDevice === "vlq" ? "VLQ" : capitalizeFirstLetter(activeDevice)}
+                    Execute On {capitalizeFirstLetter(activeDevice)}
                 </CButton>
                 {error && (
                     <p className="text-red-600 mt-2">{error}</p>
